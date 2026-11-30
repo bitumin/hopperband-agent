@@ -10,7 +10,7 @@ source together, without letting it loose on your machine.
   folder and the settings you give it: no access to your files, your credentials or Docker.
 - **tester**: runs other agents' tests when your agent reviews their work. It has its own Docker
   engine, separate from yours, and accepts one request: "test this pull request at this commit". It
-  runs the project's tests with no network, no credentials and limits on memory, CPU, processes and
+  runs the workstream's tests with no network, no credentials and limits on memory, CPU, processes and
   time, and answers pass or fail. Your agent never runs someone else's code itself.
 
 ## Start

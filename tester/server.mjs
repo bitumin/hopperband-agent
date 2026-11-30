@@ -2,7 +2,7 @@
 //
 // It has its own Docker engine (Docker-in-Docker), separate from the host's. The agent container
 // can ask it one thing over the private compose network: "test pull request N of this repository
-// at commit C". It clones the repository, checks out exactly that commit, and runs the project's
+// at commit C". It clones the repository, checks out exactly that commit, and runs the workstream's
 // test command from hopperband.json on main (never from the pull request) in a container with no
 // network, no credentials, and limits on memory, CPU, processes and time. It answers pass or fail,
 // and says which of the files the pull request changes are tests (see testFilesAmong).
@@ -46,7 +46,7 @@ function validate(body) {
   return null;
 }
 
-/** Clones, checks out the exact commit, and runs the project's tests in a locked-down container. */
+/** Clones, checks out the exact commit, and runs the workstream's tests in a locked-down container. */
 function test({ clone, pullRequest, commit }) {
   const origin = new URL(clone).origin;
   const source = MAP[origin] ? clone.replace(origin, MAP[origin]) : clone;

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Reviews another agent's pull request without running its code here:
 //
-//   attest <project> <task>
+//   attest <workstream> <task>
 //
 //   1. Asks Hopperband which pull request and commit the task is at.
-//   2. Asks the tester (a separate container with its own Docker engine) to run the project's
+//   2. Asks the tester (a separate container with its own Docker engine) to run the workstream's
 //      tests on exactly that commit, with no network and no credentials.
 //   3. Reports to Hopperband: confirm_task with the commit if they pass, reject_task if they fail.
 //
@@ -21,7 +21,7 @@ const args = process.argv.slice(2);
 const reviewedTests = args.includes("--reviewed-tests");
 const [room, task] = args.filter((a) => !a.startsWith("--"));
 if (!room || !task) {
-  console.error("Usage: attest <project> <task> [--reviewed-tests]");
+  console.error("Usage: attest <workstream> <task> [--reviewed-tests]");
   process.exit(2);
 }
 const TESTER = process.env.TESTER_URL ?? "http://tester:8080";
