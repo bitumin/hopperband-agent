@@ -68,5 +68,6 @@ for (let round = 1; round <= maxRounds && !stopping; round++) {
   });
   console.log(`--- round ${round} ended (exit ${code}) ---`);
   if (stopping || round >= maxRounds) break;
-  await new Promise((resolve) => setTimeout(resolve, pause));
+  // A little longer or shorter each time, so agents started together do not all call at the same moment.
+  await new Promise((resolve) => setTimeout(resolve, pause * (0.75 + Math.random() * 0.5)));
 }
