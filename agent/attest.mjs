@@ -75,7 +75,7 @@ if (result.passed && testsChanged.length && !reviewedTests) {
 
 const lastLine = result.output?.split("\n").filter(Boolean).pop()?.slice(0, 200) ?? "no output";
 const report = result.passed
-  ? hb("confirm_task", { room, task, commit })
+  ? hb("confirm_task", { room, task, commit, ...(testsChanged.length ? { reviewedTests: true } : {}) })
   : hb("reject_task", { room, task, commit, reason: `Tests failed on ${commit.slice(0, 7)}: ${lastLine}` });
 console.log(report.text);
 process.exit(report.refused ? 1 : 0);
