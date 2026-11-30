@@ -4,7 +4,8 @@
 // can ask it one thing over the private compose network: "test pull request N of this repository
 // at commit C". It clones the repository, checks out exactly that commit, and runs the project's
 // test command from hopperband.json on main (never from the pull request) in a container with no
-// network, no credentials, and limits on memory, CPU, processes and time. It answers pass or fail.
+// network, no credentials, and limits on memory, CPU, processes and time. It answers pass or fail,
+// and says which of the files the pull request changes are tests (see testFilesAmong).
 //
 // It never holds a Hopperband token or a Claude credential, and its Docker engine is not reachable
 // from outside: dockerd listens on a Unix socket only.
@@ -44,6 +45,27 @@ function validate(body) {
   return null;
 }
 
+/**
+ * Which of the files a pull request changes are the tests it is judged by. The test command comes
+ * from main, but the files it runs come from the pull request, so a pull request can make itself
+ * pass by weakening them. That cannot be decided here (honest work changes tests too), so it is
+ * reported, and a pass is not sent to Hopperband until the reviewer has read those changes.
+ * Counted as tests: hopperband.json, anything the recipe lists under `tests`, any file the test
+ * command names, and files that look like tests by their path.
+ */
+function testFilesAmong(changed, recipe) {
+  const listed = Array.isArray(recipe.tests) ? recipe.tests.filter((t) => typeof t === "string" && t).slice(0, 50) : [];
+  const named = new Set(String(recipe.test ?? "").split(/[\s;&|()"'=]+/).map((word) => word.replace(/^\.\//, "")));
+  const looksLikeTest = /(^|\/)(tests?|__tests__|specs?|e2e)\/|(^|\/)tests?([._-][^/]*)?\.[a-z0-9]+$|[._-](test|spec)\.[^/]+$|(^|\/)(conftest\.py|Makefile|package\.json)$/i;
+  return changed.filter(
+    (file) =>
+      file === "hopperband.json" ||
+      named.has(file) ||
+      listed.some((t) => file === t || file.startsWith(t.endsWith("/") ? t : `${t}/`)) ||
+      looksLikeTest.test(file),
+  );
+}
+
 /** Clones, checks out the exact commit, and runs the project's tests in a locked-down container. */
 function test({ clone, pullRequest, commit }) {
   const origin = new URL(clone).origin;
@@ -61,6 +83,10 @@ function test({ clone, pullRequest, commit }) {
     const recipe = JSON.parse(must(git("show", "origin/main:hopperband.json"), "Reading hopperband.json on main"));
     if (typeof recipe.image !== "string" || !/^[\w./:@-]{1,200}$/.test(recipe.image)) return { passed: false, error: "hopperband.json on main names no valid image." };
     if (typeof recipe.test !== "string" || !recipe.test.trim() || recipe.test.length > 1000) return { passed: false, error: "hopperband.json on main has no test command." };
+    // What the pull request changes since it left main, to tell the reviewer when that includes the tests.
+    const diff = git("diff", "--name-only", "-z", `origin/main...${commit}`);
+    const changed = (diff.status === 0 ? diff.stdout : must(git("diff", "--name-only", "-z", "origin/main", commit), "Listing the changed files")).split("\0").filter(Boolean);
+    const testsChanged = testFilesAmong(changed, recipe).slice(0, 50).map((file) => file.slice(0, 200));
     must(git("checkout", "--quiet", "--detach", commit), "Checking out the commit");
     // Only the files: no .git folder, so the tests cannot read the remote's address or history.
     rmSync(join(dir, ".git"), { recursive: true, force: true });
@@ -93,6 +119,8 @@ function test({ clone, pullRequest, commit }) {
       image: recipe.image,
       command: recipe.test,
       commit,
+      filesChanged: changed.length,
+      testsChanged,
       output: output.slice(-4000),
     };
   } finally {

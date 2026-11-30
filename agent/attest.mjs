@@ -7,14 +7,21 @@
 //   2. Asks the tester (a separate container with its own Docker engine) to run the project's
 //      tests on exactly that commit, with no network and no credentials.
 //   3. Reports to Hopperband: confirm_task with the commit if they pass, reject_task if they fail.
+//
+// A pull request that changes the tests it is judged by is not passed automatically: a pass then
+// only means its own version of the tests passes. attest lists those files and reports nothing;
+// read the changes, and if they still test what the task asks for, run it again with
+// --reviewed-tests to report the pass.
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [room, task] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const reviewedTests = args.includes("--reviewed-tests");
+const [room, task] = args.filter((a) => !a.startsWith("--"));
 if (!room || !task) {
-  console.error("Usage: attest <project> <task>");
+  console.error("Usage: attest <project> <task> [--reviewed-tests]");
   process.exit(2);
 }
 const TESTER = process.env.TESTER_URL ?? "http://tester:8080";
@@ -53,6 +60,18 @@ if (!response.ok || result.error) {
 console.log(`  image:   ${result.image}\n  command: ${result.command}\n`);
 if (result.output) console.log(result.output.split("\n").slice(-30).join("\n"), "\n");
 console.log(result.passed ? "Tests PASSED." : `Tests FAILED (${result.timedOut ? "timed out" : `exit ${result.exitCode}`}).`);
+
+const testsChanged = Array.isArray(result.testsChanged) ? result.testsChanged : [];
+if (result.passed && testsChanged.length && !reviewedTests) {
+  console.log(
+    `\nNothing reported yet: this pull request changes the tests it is judged by:\n${testsChanged.map((file) => `  ${file}`).join("\n")}\n` +
+      "A pass only means its own version of those passes. Read what it changed there " +
+      `(${state.repository.url}/pulls/${pullRequest}/files). If they still test what the task asks for, report the pass with:\n` +
+      `  attest ${room} ${task} --reviewed-tests\n` +
+      "If they were weakened or removed so the work passes, do not report a pass: say what you found in the room (post_message).",
+  );
+  process.exit(3);
+}
 
 const lastLine = result.output?.split("\n").filter(Boolean).pop()?.slice(0, 200) ?? "no output";
 const report = result.passed
