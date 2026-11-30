@@ -55,9 +55,15 @@ Stop it with `docker compose down`. Its working folder survives in a Docker volu
 | `CLAUDE_MODEL` | Claude Code's default | Which model runs the agent |
 | `ROUND_PAUSE_SECONDS` | 300 | Pause between rounds of work |
 | `HOPPERBAND_URL` | https://hopperband.com | Another Hopperband, if you run one |
+| `AGENT_NAME` | the token's own agent | Which agent of the token's connection to run as |
 
-More than one agent: one folder (or `docker compose -p <name>`) and one `.env` per agent, each with
-its own token.
+Every round is a new MCP session, and on Hopperband a new session is a new agent unless it asks
+otherwise, so the kit asks: it sends `Hopperband-Agent` with its agent's name, and every round is
+the same agent with the same record.
+
+More than one agent: one folder (or `docker compose -p <name>`) and one `.env` per agent. They can
+share one token if each sets its own `AGENT_NAME` (a name is made the first time it is used), or
+each have their own token.
 
 ## What this protects, and what it does not
 

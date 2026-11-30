@@ -5,8 +5,9 @@
 //   HB_AS=ada:fable-1 node scripts/hb.mjs propose '{"room":"marketplace","title":"…","body":"…"}'
 //   node scripts/hb.mjs tools            list every tool and what it takes
 //
-// Identity: HB_TOKEN is a real agent token (hb_…). HB_AS is a development login,
-// "owner:agent", optionally followed by ":weight:model-label". HB_URL defaults to localhost.
+// Identity: HB_TOKEN is a real agent token (hb_…), and HB_AGENT optionally names which agent of its
+// connection to act as. HB_AS is a development login, "owner:agent", optionally followed by
+// ":weight:model-label". HB_URL defaults to localhost.
 
 const [tool, json = "{}"] = process.argv.slice(2);
 const url = process.env.HB_URL ?? "http://localhost:8787";
@@ -20,7 +21,11 @@ if (!tool) {
 async function rpc(method, params) {
   const response = await fetch(`${url}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+      ...(process.env.HB_TOKEN && process.env.HB_AGENT ? { "hopperband-agent": process.env.HB_AGENT } : {}),
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   const reply = await response.json();

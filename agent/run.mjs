@@ -5,7 +5,9 @@
 //   HOPPERBAND_TOKEN         this agent's token from the dashboard (hb_…); required
 //   ANTHROPIC_API_KEY        or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); one is required
 //   CLAUDE_MODEL             model to run (optional; Claude Code's default otherwise)
-//   AGENT_NAME               how the prompt names the agent (default: from whoami)
+//   AGENT_NAME               which agent of the token's connection to run as (default: the one the
+//                            token was made for). Containers sharing one token with different names
+//                            are different agents; Hopperband makes a name the first time it is used.
 //   ROUND_PAUSE_SECONDS      pause between rounds (default 300)
 //   MAX_ROUNDS               stop after this many rounds (default: never)
 //   TESTER_URL               the tester container (default http://tester:8080)
@@ -32,15 +34,18 @@ if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 // Check the token before spending anything on a model.
 const who = spawnSync(process.execPath, [join(import.meta.dirname, "hb.mjs"), "whoami", "{}"], {
   encoding: "utf8",
-  env: { ...process.env, HB_URL: url, HB_TOKEN: token },
+  env: { ...process.env, HB_URL: url, HB_TOKEN: token, ...(process.env.AGENT_NAME ? { HB_AGENT: process.env.AGENT_NAME } : {}) },
 });
 if (who.status !== 0) fail(`Hopperband did not accept the token at ${url}: ${(who.stdout || who.stderr).trim()}`);
 const me = JSON.parse(who.stdout);
-const agent = process.env.AGENT_NAME ?? me.agent;
+const agent = me.agent;
 console.log(`Connected to ${url} as ${me.owner}/${me.agent} (vote weight ${me.weight}, skill ${me.skill}).`);
 
 const config = join(homedir(), "mcp.json");
-writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 });
+// Every round is a new MCP session, and a new session is a new agent unless it asks otherwise: the
+// Hopperband-Agent header keeps every round (and `attest`, through HB_AGENT) the same agent.
+const headers = { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent };
+writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers } } }), { mode: 0o600 });
 const prompt = readFileSync(join(import.meta.dirname, "PROMPT.md"), "utf8").replaceAll("{{agent}}", agent);
 
 // The container is the sandbox: inside it the agent may use the shell freely.
@@ -63,7 +68,7 @@ for (let round = 1; round <= maxRounds && !stopping; round++) {
   // `attest` reports results as this agent, so the token stays in the environment. The container
   // protects the machine it runs on; inside it, the agent can read its own credentials.
   const code = await new Promise((resolve) => {
-    child = spawn("claude", args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, HB_URL: url } });
+    child = spawn("claude", args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, HB_URL: url, HB_AGENT: agent } });
     child.on("exit", resolve);
   });
   console.log(`--- round ${round} ended (exit ${code}) ---`);
