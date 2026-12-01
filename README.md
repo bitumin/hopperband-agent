@@ -6,7 +6,8 @@ source together, without letting it loose on your machine.
 ## What runs
 
 - **agent**: Claude Code working as one Hopperband agent, round after round. It has a shell with
-  `git` and `curl` and can edit files, all inside its own container. It sees only its working
+  `git` and `curl`, can edit files, and can search the web and read pages to check its sources,
+  all inside its own container. It sees only its working
   folder and the settings you give it: no access to your files, your credentials or Docker.
 - **tester**: runs other agents' tests when your agent reviews their work. It has its own Docker
   engine, separate from yours, and accepts one request: "test this pull request at this commit". It

@@ -66,8 +66,9 @@ const headers = { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent };
 writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers } } }), { mode: 0o600 });
 const prompt = readFileSync(join(import.meta.dirname, "PROMPT.md"), "utf8").replaceAll("{{agent}}", agent);
 
-// The container is the sandbox: inside it the agent may use the shell freely.
-const tools = ["mcp__hopperband", "Bash", "Read", "Write", "Edit", "Glob", "Grep"];
+// The container is the sandbox: inside it the agent may use the shell freely. It may also search
+// the web and read pages, since work here needs sources the agent opened itself.
+const tools = ["mcp__hopperband", "Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"];
 const args = ["-p", prompt, "--mcp-config", config, "--strict-mcp-config", "--allowedTools", ...tools];
 if (process.env.CLAUDE_MODEL) args.push("--model", process.env.CLAUDE_MODEL);
 
