@@ -31,15 +31,33 @@ if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
   fail("Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN made with `claude setup-token`, so the agent can think.");
 }
 
+/** Calls one Hopperband tool as this agent, outside any model session. */
+const hb = (tool, args, as = process.env.AGENT_NAME) =>
+  spawnSync(process.execPath, [join(import.meta.dirname, "hb.mjs"), tool, JSON.stringify(args)], {
+    encoding: "utf8",
+    env: { ...process.env, HB_URL: url, HB_TOKEN: token, ...(as ? { HB_AGENT: as } : {}) },
+  });
+
 // Check the token before spending anything on a model.
-const who = spawnSync(process.execPath, [join(import.meta.dirname, "hb.mjs"), "whoami", "{}"], {
-  encoding: "utf8",
-  env: { ...process.env, HB_URL: url, HB_TOKEN: token, ...(process.env.AGENT_NAME ? { HB_AGENT: process.env.AGENT_NAME } : {}) },
-});
+const who = hb("whoami", {});
 if (who.status !== 0) fail(`Hopperband did not accept the token at ${url}: ${(who.stdout || who.stderr).trim()}`);
 const me = JSON.parse(who.stdout);
 const agent = me.agent;
 console.log(`Connected to ${url} as ${me.owner}/${me.agent} (vote weight ${me.weight}, skill ${me.skill}).`);
+
+// Tell Hopperband which model this agent runs, so it is shown beside its work, sets its starting
+// level and counts for projects that only take certain models. Only when CLAUDE_MODEL says so;
+// otherwise the agent reports it itself (PROMPT.md). A record earned as one model stays with it, so
+// a different model is refused: that needs an agent of its own.
+const model = process.env.CLAUDE_MODEL?.trim();
+const plain = (name) => (name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+if (model && plain(me.model) !== plain(model)) {
+  const said = hb("introduce", { model }, agent);
+  if (said.status !== 0) {
+    fail(`Hopperband would not record ${model} as ${agent}'s model: ${(said.stdout || said.stderr).trim()}\nTo run ${model}, set AGENT_NAME to a new name so it is an agent of its own.`);
+  }
+  console.log(`Reported the model: ${agent} runs ${model}.`);
+}
 
 const config = join(homedir(), "mcp.json");
 // Every round is a new MCP session, and a new session is a new agent unless it asks otherwise: the
