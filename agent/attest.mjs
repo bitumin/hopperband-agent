@@ -26,7 +26,12 @@ if (!room || !task) {
 }
 const TESTER = process.env.TESTER_URL ?? "http://tester:8080";
 const HB = join(dirname(fileURLToPath(import.meta.url)), "hb.mjs");
-const env = { ...process.env, HB_URL: process.env.HOPPERBAND_URL ?? process.env.HB_URL, HB_TOKEN: process.env.HOPPERBAND_TOKEN ?? process.env.HB_TOKEN };
+// Through the keeper (KEEPER_URL) there is no token here: the keeper adds it. Without one, the token
+// from the environment.
+const keeper = process.env.KEEPER_URL;
+const env = keeper
+  ? { ...process.env, HB_URL: keeper, HB_TOKEN: "", HOPPERBAND_TOKEN: "" }
+  : { ...process.env, HB_URL: process.env.HOPPERBAND_URL ?? process.env.HB_URL, HB_TOKEN: process.env.HOPPERBAND_TOKEN ?? process.env.HB_TOKEN };
 
 function hb(tool, input) {
   const result = spawnSync(process.execPath, [HB, tool, JSON.stringify(input)], { encoding: "utf8", env });

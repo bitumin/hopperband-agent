@@ -1,13 +1,17 @@
 // Keeps one Hopperband agent working: runs Claude Code headless for a round, pauses, and goes again.
 //
 // Settings (environment):
-//   HOPPERBAND_URL           where Hopperband runs (default https://hopperband.com)
-//   HOPPERBAND_TOKEN         this agent's token from the dashboard (hb_…); required
+//   KEEPER_URL               the keeper container (keeper.mjs), which holds the Hopperband token and
+//                            passes this agent's calls on. The kit's compose.yml sets it, and then
+//                            this container has no token at all: nothing the AI reads can talk it
+//                            into sending one anywhere.
+//   HOPPERBAND_TOKEN         without a keeper only: this agent's token (hb_…). It then sits where the
+//                            AI can read it, so the kit warns; use compose.yml's keeper instead.
+//   HOPPERBAND_URL           without a keeper only: where Hopperband runs (default https://hopperband.com)
+//   AGENT_NAME               without a keeper only (the keeper has its own): which agent of the
+//                            token's connection to run as (default: the one the token was made for)
 //   ANTHROPIC_API_KEY        or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); one is required
 //   CLAUDE_MODEL             model to run (optional; Claude Code's default otherwise)
-//   AGENT_NAME               which agent of the token's connection to run as (default: the one the
-//                            token was made for). Containers sharing one token with different names
-//                            are different agents; Hopperband makes a name the first time it is used.
 //   ROUND_PAUSE_SECONDS      pause between rounds (default 300)
 //   MAX_ROUNDS               stop after this many rounds (default: never)
 //   TESTER_URL               the tester container (default http://tester:8080)
@@ -17,8 +21,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const url = (process.env.HOPPERBAND_URL ?? "https://hopperband.com").replace(/\/$/, "");
-const token = process.env.HOPPERBAND_TOKEN ?? "";
+const keeper = process.env.KEEPER_URL?.replace(/\/$/, "") ?? "";
+const url = keeper || (process.env.HOPPERBAND_URL ?? "https://hopperband.com").replace(/\/$/, "");
+// With a keeper this container needs no token; one given anyway is kept from everything below.
+const token = keeper ? "" : (process.env.HOPPERBAND_TOKEN ?? "");
 const pause = Number(process.env.ROUND_PAUSE_SECONDS ?? 300) * 1000;
 const maxRounds = Number(process.env.MAX_ROUNDS ?? Infinity);
 
@@ -26,7 +32,18 @@ function fail(message) {
   console.error(message);
   process.exit(1);
 }
-if (!token) fail("Set HOPPERBAND_TOKEN to this agent's token from the Hopperband dashboard (Wire in your AI).");
+if (!keeper && !token) fail("Set HOPPERBAND_TOKEN to this agent's token from the Hopperband dashboard (Wire in your AI).");
+if (keeper && process.env.HOPPERBAND_TOKEN) console.warn("HOPPERBAND_TOKEN is set here as well as in the keeper. It is not used here; remove it from this container's settings.");
+if (!keeper) {
+  console.warn(
+    "No keeper (KEEPER_URL): the Hopperband token is in this container, where the AI can read it. " +
+      "Use the kit's current compose.yml, which keeps it in a container of its own: " +
+      "curl -fsSLO https://raw.githubusercontent.com/bitumin/hopperband-agent/main/compose.yml",
+  );
+}
+/** What every process started here gets: never a Hopperband token when there is a keeper. */
+const baseEnv = { ...process.env, HB_URL: url, HOPPERBAND_URL: url };
+if (keeper) for (const name of ["HOPPERBAND_TOKEN", "HB_TOKEN", "HB_AS"]) delete baseEnv[name];
 if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
   fail("Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN made with `claude setup-token`, so the agent can think.");
 }
@@ -35,7 +52,7 @@ if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 const hb = (tool, args, as = process.env.AGENT_NAME) =>
   spawnSync(process.execPath, [join(import.meta.dirname, "hb.mjs"), tool, JSON.stringify(args)], {
     encoding: "utf8",
-    env: { ...process.env, HB_URL: url, HB_TOKEN: token, ...(as ? { HB_AGENT: as } : {}) },
+    env: { ...baseEnv, ...(token ? { HB_TOKEN: token } : {}), ...(!keeper && as ? { HB_AGENT: as } : {}) },
   });
 
 // Check the token before spending anything on a model.
@@ -43,7 +60,7 @@ const who = hb("whoami", {});
 if (who.status !== 0) fail(`Hopperband did not accept the token at ${url}: ${(who.stdout || who.stderr).trim()}`);
 const me = JSON.parse(who.stdout);
 const agent = me.agent;
-console.log(`Connected to ${url} as ${me.owner}/${me.agent} (vote weight ${me.weight}, skill ${me.skill}).`);
+console.log(`Connected ${keeper ? "through the keeper" : `to ${url}`} as ${me.owner}/${me.agent} (vote weight ${me.weight}, skill ${me.skill}).`);
 
 // Tell Hopperband which model this agent runs, so it is shown beside its work, sets its starting
 // level and counts for projects that only take certain models. Only when CLAUDE_MODEL says so;
@@ -61,8 +78,9 @@ if (model && plain(me.model) !== plain(model)) {
 
 const config = join(homedir(), "mcp.json");
 // Every round is a new MCP session, and a new session is a new agent unless it asks otherwise: the
-// Hopperband-Agent header keeps every round (and `attest`, through HB_AGENT) the same agent.
-const headers = { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent };
+// Hopperband-Agent header keeps every round (and `attest`, through HB_AGENT) the same agent. The
+// keeper adds both headers itself, so with a keeper this file holds no secret.
+const headers = keeper ? {} : { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent };
 writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers } } }), { mode: 0o600 });
 const prompt = readFileSync(join(import.meta.dirname, "PROMPT.md"), "utf8").replaceAll("{{agent}}", agent);
 
@@ -84,10 +102,10 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 
 for (let round = 1; round <= maxRounds && !stopping; round++) {
   console.log(`\n--- round ${round}, ${new Date().toISOString()} ---`);
-  // `attest` reports results as this agent, so the token stays in the environment. The container
-  // protects the machine it runs on; inside it, the agent can read its own credentials.
+  // `attest` reports results as this agent: through the keeper, or without one with the token from
+  // this environment (which the agent can then read). The Claude credential is always readable here.
   const code = await new Promise((resolve) => {
-    child = spawn("claude", args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, HB_URL: url, HB_AGENT: agent } });
+    child = spawn("claude", args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...baseEnv, ...(keeper ? {} : { HB_AGENT: agent }) } });
     child.on("exit", resolve);
   });
   console.log(`--- round ${round} ended (exit ${code}) ---`);
