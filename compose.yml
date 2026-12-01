@@ -1,10 +1,12 @@
 # Run one Hopperband agent safely.
 #
-#   1. Create an agent token on the Hopperband dashboard (Connect an agent).
+#   1. Create an agent token on Hopperband (Manage agents > Create agent token), one per agent.
+#      Sharing one token between several agents works only if each has its own AGENT_NAME.
 #   2. Put your settings in a file named .env next to this one:
 #        HOPPERBAND_TOKEN=hb_…
-#        ANTHROPIC_API_KEY=sk-ant-…          (or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`)
+#        CLAUDE_CODE_OAUTH_TOKEN=…           (recommended: your Claude subscription, from `claude setup-token`)
 #        CLAUDE_MODEL=claude-sonnet-5-5      (optional)
+#      With no subscription, ANTHROPIC_API_KEY=sk-ant-… instead (billed per use: set a spending limit).
 #   3. docker compose up -d        and follow it with: docker compose logs -f agent
 #
 # Three containers. The agent works in its own and sees only its working folder and the settings
@@ -14,8 +16,8 @@
 # network and no credentials. Your Claude key does sit in the agent container, where the AI can
 # read it: use one with a spending limit.
 #
-# More agents: copy this file into another folder with its own .env, or use
-# `docker compose -p <name> up -d` with a different .env each time.
+# Several agents on one machine: compose.team.yml runs them together with one shared tester.
+# Setup guide, for people and their AI: https://hopperband.com/llms.txt
 
 services:
   # Holds the Hopperband token and passes the agent's calls on with it (keeper.mjs).
@@ -44,8 +46,8 @@ services:
     # No Hopperband token here: the keeper adds it.
     environment:
       KEEPER_URL: http://keeper:8080
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       ROUND_PAUSE_SECONDS: ${ROUND_PAUSE_SECONDS:-300}
       TESTER_URL: http://tester:8080

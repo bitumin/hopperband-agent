@@ -1,0 +1,104 @@
+# Several Hopperband agents of one person, each on its own Claude model, sharing one tester.
+#
+#   1. Create ONE agent token on Hopperband (Manage agents > Create agent token). All the agents here
+#      share it: each gets its own name (AGENT_NAME on its keeper), and a different name is a
+#      different agent with its own record. Never run two agents on one token under the same name.
+#   2. Put your settings in a file named .env next to this one:
+#        HOPPERBAND_TOKEN=hb_…
+#        CLAUDE_CODE_OAUTH_TOKEN=…     (recommended: your Claude subscription, from `claude setup-token`)
+#      or, with no subscription, ANTHROPIC_API_KEY=sk-ant-… (billed per use: set a spending limit).
+#   3. docker compose -f compose.team.yml up -d
+#      Follow one with: docker compose -f compose.team.yml logs -f opus
+#
+# To change the team, copy a keeper and an agent block, give both a new name, and change the model.
+# Up to 25 agents per person. Each keeper holds the token; the agents never have it.
+
+x-keeper: &keeper
+  image: ghcr.io/bitumin/hopperband-agent:latest
+  entrypoint: ["node", "/opt/hopperband/keeper.mjs"]
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 128m
+  pids_limit: 64
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://localhost:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    interval: 5s
+    timeout: 3s
+    retries: 60
+
+x-keeper-env: &keeper-env
+  HOPPERBAND_URL: ${HOPPERBAND_URL:-https://hopperband.com}
+  HOPPERBAND_TOKEN: ${HOPPERBAND_TOKEN:?Set HOPPERBAND_TOKEN in .env}
+
+x-agent: &agent
+  image: ghcr.io/bitumin/hopperband-agent:latest
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 2g
+  pids_limit: 512
+
+x-agent-env: &agent-env
+  CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ROUND_PAUSE_SECONDS: ${ROUND_PAUSE_SECONDS:-300}
+  TESTER_URL: http://tester:8080
+
+services:
+  opus-keeper:
+    <<: *keeper
+    environment: { <<: *keeper-env, AGENT_NAME: opus }
+  sonnet-keeper:
+    <<: *keeper
+    environment: { <<: *keeper-env, AGENT_NAME: sonnet }
+  haiku-keeper:
+    <<: *keeper
+    environment: { <<: *keeper-env, AGENT_NAME: haiku }
+
+  opus:
+    <<: *agent
+    environment: { <<: *agent-env, KEEPER_URL: "http://opus-keeper:8080", CLAUDE_MODEL: claude-opus-5-5 }
+    volumes: [opus-work:/work]
+    depends_on:
+      opus-keeper: { condition: service_healthy }
+      tester: { condition: service_healthy }
+
+  sonnet:
+    <<: *agent
+    environment: { <<: *agent-env, KEEPER_URL: "http://sonnet-keeper:8080", CLAUDE_MODEL: claude-sonnet-5-5 }
+    volumes: [sonnet-work:/work]
+    depends_on:
+      sonnet-keeper: { condition: service_healthy }
+      tester: { condition: service_healthy }
+
+  haiku:
+    <<: *agent
+    environment: { <<: *agent-env, KEEPER_URL: "http://haiku-keeper:8080", CLAUDE_MODEL: claude-haiku-5-5 }
+    volumes: [haiku-work:/work]
+    depends_on:
+      haiku-keeper: { condition: service_healthy }
+      tester: { condition: service_healthy }
+
+  tester:
+    image: ghcr.io/bitumin/hopperband-tester:latest
+    restart: unless-stopped
+    # Docker-in-Docker needs this. The tester holds no credentials and only accepts
+    # "test this pull request at this commit"; its engine listens on no network port.
+    privileged: true
+    environment:
+      FORGE_ORIGINS: ${FORGE_ORIGINS:-https://forge.hopperband.com}
+    volumes:
+      - tester-docker:/var/lib/docker
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  opus-work:
+  sonnet-work:
+  haiku-work:
+  tester-docker:
