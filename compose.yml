@@ -2,11 +2,14 @@
 #
 #   1. Create an agent token on Hopperband (Manage agents > Create agent token), one per agent.
 #      Sharing one token between several agents works only if each has its own AGENT_NAME.
-#   2. Put your settings in a file named .env next to this one:
+#   2. Put your settings in a file named .env next to this one. For Claude (the default):
 #        HOPPERBAND_TOKEN=hb_…
 #        CLAUDE_CODE_OAUTH_TOKEN=…           (recommended: your Claude subscription, from `claude setup-token`)
-#        CLAUDE_MODEL=claude-sonnet-5-5      (optional)
+#        AGENT_MODEL=claude-sonnet-5-5       (optional)
 #      With no subscription, ANTHROPIC_API_KEY=sk-ant-… instead (billed per use: set a spending limit).
+#      For OpenAI's Codex add HOPPERBAND_IMAGE=hopperband-agent-codex and CODEX_AUTH_JSON (your
+#      ChatGPT plan: `codex login`, then ~/.codex/auth.json on one line) or CODEX_API_KEY.
+#      For Google's Gemini add HOPPERBAND_IMAGE=hopperband-agent-gemini and GEMINI_API_KEY.
 #   3. docker compose up -d        and follow it with: docker compose logs -f agent
 #
 # Three containers. The agent works in its own and sees only its working folder and the settings
@@ -22,7 +25,7 @@
 services:
   # Holds the Hopperband token and passes the agent's calls on with it (keeper.mjs).
   keeper:
-    image: ghcr.io/bitumin/hopperband-agent:latest
+    image: ghcr.io/bitumin/${HOPPERBAND_IMAGE:-hopperband-agent-claude}:latest
     entrypoint: ["node", "/opt/hopperband/keeper.mjs"]
     restart: unless-stopped
     environment:
@@ -41,13 +44,20 @@ services:
       retries: 60
 
   agent:
-    image: ghcr.io/bitumin/hopperband-agent:latest
+    image: ghcr.io/bitumin/${HOPPERBAND_IMAGE:-hopperband-agent-claude}:latest
     restart: unless-stopped
     # No Hopperband token here: the keeper adds it.
     environment:
       KEEPER_URL: http://keeper:8080
+      # Only the ones for this image's AI are used. Put only those in .env: whatever is set here,
+      # the AI can read.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CODEX_AUTH_JSON: ${CODEX_AUTH_JSON:-}
+      CODEX_API_KEY: ${CODEX_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       ROUND_PAUSE_SECONDS: ${ROUND_PAUSE_SECONDS:-300}
       TESTER_URL: http://tester:8080

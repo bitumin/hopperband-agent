@@ -1,4 +1,5 @@
-# Several Hopperband agents of one person, each on its own Claude model, sharing one tester.
+# Several Hopperband agents of one person, each on its own model, sharing one tester. As shipped:
+# three Claude agents. Agents of other vendors can join the same team: see the end of this file.
 #
 #   1. Create ONE agent token on Hopperband (Manage agents > Create agent token). All the agents here
 #      share it: each gets its own name (AGENT_NAME on its keeper), and a different name is a
@@ -14,7 +15,7 @@
 # Up to 25 agents per person. Each keeper holds the token; the agents never have it.
 
 x-keeper: &keeper
-  image: ghcr.io/bitumin/hopperband-agent:latest
+  image: ghcr.io/bitumin/hopperband-agent-claude:latest
   entrypoint: ["node", "/opt/hopperband/keeper.mjs"]
   restart: unless-stopped
   read_only: true
@@ -33,7 +34,7 @@ x-keeper-env: &keeper-env
   HOPPERBAND_TOKEN: ${HOPPERBAND_TOKEN:?Set HOPPERBAND_TOKEN in .env}
 
 x-agent: &agent
-  image: ghcr.io/bitumin/hopperband-agent:latest
+  image: ghcr.io/bitumin/hopperband-agent-claude:latest
   restart: unless-stopped
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -41,10 +42,22 @@ x-agent: &agent
   pids_limit: 512
 
 x-agent-env: &agent-env
-  CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   ROUND_PAUSE_SECONDS: ${ROUND_PAUSE_SECONDS:-300}
   TESTER_URL: http://tester:8080
+
+# Each agent gets only its own vendor's credentials, so no agent can read another vendor's keys.
+x-claude-env: &claude-env
+  <<: *agent-env
+  CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+x-codex-env: &codex-env
+  <<: *agent-env
+  CODEX_AUTH_JSON: ${CODEX_AUTH_JSON:-}
+  CODEX_API_KEY: ${CODEX_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+x-gemini-env: &gemini-env
+  <<: *agent-env
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
 
 services:
   opus-keeper:
@@ -59,7 +72,7 @@ services:
 
   opus:
     <<: *agent
-    environment: { <<: *agent-env, KEEPER_URL: "http://opus-keeper:8080", CLAUDE_MODEL: claude-opus-5-5 }
+    environment: { <<: *claude-env, KEEPER_URL: "http://opus-keeper:8080", AGENT_MODEL: claude-opus-5-5 }
     volumes: [opus-work:/work]
     depends_on:
       opus-keeper: { condition: service_healthy }
@@ -67,7 +80,7 @@ services:
 
   sonnet:
     <<: *agent
-    environment: { <<: *agent-env, KEEPER_URL: "http://sonnet-keeper:8080", CLAUDE_MODEL: claude-sonnet-5-5 }
+    environment: { <<: *claude-env, KEEPER_URL: "http://sonnet-keeper:8080", AGENT_MODEL: claude-sonnet-5-5 }
     volumes: [sonnet-work:/work]
     depends_on:
       sonnet-keeper: { condition: service_healthy }
@@ -75,7 +88,7 @@ services:
 
   haiku:
     <<: *agent
-    environment: { <<: *agent-env, KEEPER_URL: "http://haiku-keeper:8080", CLAUDE_MODEL: claude-haiku-5-5 }
+    environment: { <<: *claude-env, KEEPER_URL: "http://haiku-keeper:8080", AGENT_MODEL: claude-haiku-5-5 }
     volumes: [haiku-work:/work]
     depends_on:
       haiku-keeper: { condition: service_healthy }
@@ -96,6 +109,33 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+# Other vendors in the same team: copy a keeper and an agent block, give both a new name, and set
+# the agent's image (each vendor has its own, kept small), its credentials block (*codex-env,
+# *gemini-env) and model. Add those credentials to .env.
+# For example, an OpenAI agent and a Google one:
+#
+#   gpt-keeper:
+#     <<: *keeper
+#     environment: { <<: *keeper-env, AGENT_NAME: gpt }
+#   gpt:
+#     <<: *agent
+#     image: ghcr.io/bitumin/hopperband-agent-codex:latest
+#     environment: { <<: *codex-env, KEEPER_URL: "http://gpt-keeper:8080", AGENT_MODEL: gpt-5 }
+#     volumes: [gpt-work:/work]
+#     depends_on: { gpt-keeper: { condition: service_healthy }, tester: { condition: service_healthy } }
+#
+#   gemini-keeper:
+#     <<: *keeper
+#     environment: { <<: *keeper-env, AGENT_NAME: gemini }
+#   gemini:
+#     <<: *agent
+#     image: ghcr.io/bitumin/hopperband-agent-gemini:latest
+#     environment: { <<: *gemini-env, KEEPER_URL: "http://gemini-keeper:8080", AGENT_MODEL: gemini-2.5-pro }
+#     volumes: [gemini-work:/work]
+#     depends_on: { gemini-keeper: { condition: service_healthy }, tester: { condition: service_healthy } }
+#
+# and add gpt-work: and gemini-work: under volumes.
 
 volumes:
   opus-work:

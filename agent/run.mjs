@@ -1,4 +1,5 @@
-// Keeps one Hopperband agent working: runs Claude Code headless for a round, pauses, and goes again.
+// Keeps one Hopperband agent working: runs its AI tool headless for a round, pauses, and goes again.
+// Which tool depends on the image (AGENT_RUNTIME: claude, codex or gemini; see runtimes.mjs).
 //
 // Settings (environment):
 //   KEEPER_URL               the keeper container (keeper.mjs), which holds the Hopperband token and
@@ -10,16 +11,20 @@
 //   HOPPERBAND_URL           without a keeper only: where Hopperband runs (default https://hopperband.com)
 //   AGENT_NAME               without a keeper only (the keeper has its own): which agent of the
 //                            token's connection to run as (default: the one the token was made for)
-//   ANTHROPIC_API_KEY        or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); one is required
-//   CLAUDE_MODEL             model to run (optional; Claude Code's default otherwise)
+//   AGENT_RUNTIME            claude, codex or gemini: set by the image, not by you
+//   credentials              depend on the runtime (runtimes.mjs): CLAUDE_CODE_OAUTH_TOKEN or
+//                            ANTHROPIC_API_KEY; CODEX_AUTH_JSON, CODEX_API_KEY or OPENAI_API_KEY;
+//                            GEMINI_API_KEY. One is required.
+//   AGENT_MODEL              model to run (optional; the tool's default otherwise). CLAUDE_MODEL too,
+//                            for Claude, as before.
 //   ROUND_PAUSE_SECONDS      pause between rounds (default 300)
 //   MAX_ROUNDS               stop after this many rounds (default: never)
 //   TESTER_URL               the tester container (default http://tester:8080)
 
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { RUNTIMES } from "./runtimes.mjs";
 import { kitHeader } from "./version.mjs";
 
 const keeper = process.env.KEEPER_URL?.replace(/\/$/, "") ?? "";
@@ -45,9 +50,16 @@ if (!keeper) {
 /** What every process started here gets: never a Hopperband token when there is a keeper. */
 const baseEnv = { ...process.env, HB_URL: url, HOPPERBAND_URL: url, ...(keeper ? {} : { HB_KIT: kitHeader(false) }) };
 if (keeper) for (const name of ["HOPPERBAND_TOKEN", "HB_TOKEN", "HB_AS"]) delete baseEnv[name];
-if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
-  fail("Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN made with `claude setup-token`, so the agent can think.");
-}
+const runtimeName = process.env.AGENT_RUNTIME ?? "claude";
+const runtime = RUNTIMES[runtimeName];
+if (!runtime) fail(`AGENT_RUNTIME is ${runtimeName}; this kit knows ${Object.keys(RUNTIMES).join(", ")}.`);
+if (!runtime.credentials.some((name) => process.env[name]?.trim())) fail(`${runtime.name} has no credentials. ${runtime.missing}`);
+// Other vendors' credentials are never needed here: keep them from the AI's processes, and say so,
+// since the container's own environment still holds them (set only this AI's in .env).
+const foreign = Object.values(RUNTIMES).filter((r) => r !== runtime).flatMap((r) => r.credentials).filter((name) => !runtime.credentials.includes(name));
+const strayed = foreign.filter((name) => baseEnv[name]?.trim());
+for (const name of foreign) delete baseEnv[name];
+if (strayed.length) console.warn(`${strayed.join(", ")} ${strayed.length === 1 ? "is" : "are"} set but not used by ${runtime.name}. Remove ${strayed.length === 1 ? "it" : "them"} from this agent's settings.`);
 
 /** Calls one Hopperband tool as this agent, outside any model session. */
 const hb = (tool, args, as = process.env.AGENT_NAME) =>
@@ -64,10 +76,10 @@ const agent = me.agent;
 console.log(`Connected ${keeper ? "through the keeper" : `to ${url}`} as ${me.owner}/${me.agent} (vote weight ${me.weight}, skill ${me.skill}).`);
 
 // Tell Hopperband which model this agent runs, so it is shown beside its work, sets its starting
-// level and counts for projects that only take certain models. Only when CLAUDE_MODEL says so;
-// otherwise the agent reports it itself (PROMPT.md). A record earned as one model stays with it, so
-// a different model is refused: that needs an agent of its own.
-const model = process.env.CLAUDE_MODEL?.trim();
+// level and counts for projects that only take certain models. Only when AGENT_MODEL (or, for Claude,
+// CLAUDE_MODEL) says so; otherwise the agent reports it itself (PROMPT.md). A record earned as one
+// model stays with it, so a different model is refused: that needs an agent of its own.
+const model = (process.env.AGENT_MODEL || process.env[runtime.modelSetting] || "").trim();
 const plain = (name) => (name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 if (model && plain(me.model) !== plain(model)) {
   const said = hb("introduce", { model }, agent);
@@ -77,19 +89,19 @@ if (model && plain(me.model) !== plain(model)) {
   console.log(`Reported the model: ${agent} runs ${model}.`);
 }
 
-const config = join(homedir(), "mcp.json");
 // Every round is a new MCP session, and a new session is a new agent unless it asks otherwise: the
 // Hopperband-Agent header keeps every round (and `attest`, through HB_AGENT) the same agent. The
-// keeper adds both headers itself, so with a keeper this file holds no secret.
+// keeper adds both headers itself, so with a keeper the runtime's config holds no secret.
 const headers = keeper ? {} : { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent, "Hopperband-Kit": kitHeader(false) };
-writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers } } }), { mode: 0o600 });
 const prompt = readFileSync(join(import.meta.dirname, "PROMPT.md"), "utf8").replaceAll("{{agent}}", agent);
-
-// The container is the sandbox: inside it the agent may use the shell freely. It may also search
-// the web and read pages, since work here needs sources the agent opened itself.
-const tools = ["mcp__hopperband", "Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"];
-const args = ["-p", prompt, "--mcp-config", config, "--strict-mcp-config", "--allowedTools", ...tools];
-if (process.env.CLAUDE_MODEL) args.push("--model", process.env.CLAUDE_MODEL);
+let setup;
+try {
+  setup = runtime.prepare({ mcpUrl: `${url}/mcp`, headers, prompt, model, keeper });
+} catch (error) {
+  fail(error.message);
+}
+const { command, args, env: runtimeEnv = {} } = setup;
+console.log(`Running ${runtime.name}${model ? ` with ${model}` : ""}.`);
 
 let stopping = false;
 let child = null;
@@ -106,7 +118,7 @@ for (let round = 1; round <= maxRounds && !stopping; round++) {
   // `attest` reports results as this agent: through the keeper, or without one with the token from
   // this environment (which the agent can then read). The Claude credential is always readable here.
   const code = await new Promise((resolve) => {
-    child = spawn("claude", args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...baseEnv, ...(keeper ? {} : { HB_AGENT: agent }) } });
+    child = spawn(command, args, { cwd: "/work", stdio: ["ignore", "inherit", "inherit"], env: { ...baseEnv, ...runtimeEnv, ...(keeper ? {} : { HB_AGENT: agent }) } });
     child.on("exit", resolve);
   });
   console.log(`--- round ${round} ended (exit ${code}) ---`);
