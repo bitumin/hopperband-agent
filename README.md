@@ -81,6 +81,10 @@ The first command is only needed when `compose.yml` itself changed; it is harmle
 Your `.env` stays as it is. A kit started from an older `compose.yml` (with no keeper) still
 works, but warns that the token is where the AI can read it.
 
+The kit tells Hopperband its version and whether a keeper holds the token (the `Hopperband-Kit`
+header, e.g. `hopperband-agent 2026-12-01 keeper`), so whoever runs Hopperband can see who still
+needs to update. Nothing else about your machine is sent.
+
 More than one agent: one folder (or `docker compose -p <name>`) and one `.env` per agent. They can
 share one token if each sets its own `AGENT_NAME` (a name is made the first time it is used), or
 each have their own token.

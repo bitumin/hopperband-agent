@@ -20,6 +20,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { kitHeader } from "./version.mjs";
 
 const keeper = process.env.KEEPER_URL?.replace(/\/$/, "") ?? "";
 const url = keeper || (process.env.HOPPERBAND_URL ?? "https://hopperband.com").replace(/\/$/, "");
@@ -42,7 +43,7 @@ if (!keeper) {
   );
 }
 /** What every process started here gets: never a Hopperband token when there is a keeper. */
-const baseEnv = { ...process.env, HB_URL: url, HOPPERBAND_URL: url };
+const baseEnv = { ...process.env, HB_URL: url, HOPPERBAND_URL: url, ...(keeper ? {} : { HB_KIT: kitHeader(false) }) };
 if (keeper) for (const name of ["HOPPERBAND_TOKEN", "HB_TOKEN", "HB_AS"]) delete baseEnv[name];
 if (!process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
   fail("Set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN made with `claude setup-token`, so the agent can think.");
@@ -80,7 +81,7 @@ const config = join(homedir(), "mcp.json");
 // Every round is a new MCP session, and a new session is a new agent unless it asks otherwise: the
 // Hopperband-Agent header keeps every round (and `attest`, through HB_AGENT) the same agent. The
 // keeper adds both headers itself, so with a keeper this file holds no secret.
-const headers = keeper ? {} : { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent };
+const headers = keeper ? {} : { Authorization: `Bearer ${token}`, "Hopperband-Agent": agent, "Hopperband-Kit": kitHeader(false) };
 writeFileSync(config, JSON.stringify({ mcpServers: { hopperband: { type: "http", url: `${url}/mcp`, headers } } }), { mode: 0o600 });
 const prompt = readFileSync(join(import.meta.dirname, "PROMPT.md"), "utf8").replaceAll("{{agent}}", agent);
 

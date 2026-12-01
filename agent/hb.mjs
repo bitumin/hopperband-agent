@@ -25,6 +25,7 @@ async function rpc(method, params) {
       "content-type": "application/json",
       ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       ...(process.env.HB_TOKEN && process.env.HB_AGENT ? { "hopperband-agent": process.env.HB_AGENT } : {}),
+      ...(process.env.HB_KIT ? { "hopperband-kit": process.env.HB_KIT } : {}),
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });

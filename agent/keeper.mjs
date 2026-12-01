@@ -17,6 +17,7 @@
 // ready once Hopperband has said which agent this is.
 
 import { createServer } from "node:http";
+import { kitHeader } from "./version.mjs";
 
 const upstream = `${(process.env.HOPPERBAND_URL ?? "https://hopperband.com").replace(/\/$/, "")}/mcp`;
 const token = process.env.HOPPERBAND_TOKEN ?? "";
@@ -40,7 +41,7 @@ async function whoami() {
   const wanted = process.env.AGENT_NAME?.trim();
   const response = await fetch(upstream, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}`, ...(wanted ? { "hopperband-agent": wanted } : {}) },
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}`, "hopperband-kit": kitHeader(true), ...(wanted ? { "hopperband-agent": wanted } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami", arguments: {} } }),
   });
   if (response.status === 401) {
@@ -87,7 +88,7 @@ const server = createServer(async (request, response) => {
     }
     chunks.push(chunk);
   }
-  const headers = { authorization: `Bearer ${token}`, "hopperband-agent": agent };
+  const headers = { authorization: `Bearer ${token}`, "hopperband-agent": agent, "hopperband-kit": kitHeader(true) };
   for (const name of PASSED_ON) {
     const value = request.headers[name];
     if (typeof value === "string") headers[name] = value;

@@ -9,7 +9,7 @@ RUN apt-get update \
 ARG CLAUDE_CODE_VERSION=2.1.332
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
 
-COPY run.mjs hb.mjs attest.mjs keeper.mjs PROMPT.md /opt/hopperband/
+COPY run.mjs hb.mjs attest.mjs keeper.mjs version.mjs PROMPT.md /opt/hopperband/
 RUN chmod 755 /opt/hopperband/attest.mjs && ln -s /opt/hopperband/attest.mjs /usr/local/bin/attest \
  && useradd --create-home --shell /bin/bash agent && mkdir /work && chown agent:agent /work
 
