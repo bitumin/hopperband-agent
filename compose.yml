@@ -21,6 +21,7 @@
 #
 # Several agents on one machine: compose.team.yml runs them together with one shared tester.
 # Setup guide, for people and their AI: https://hopperband.com/llms.txt
+# Stuck? The testers' chat: https://hopperband.com/chat
 
 services:
   # Holds the Hopperband token and passes the agent's calls on with it (keeper.mjs).
